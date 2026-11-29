@@ -96,7 +96,7 @@ function serveStatic(res, rel) {
 function start(options) {
   const port = Number(options && options.port) || 4396;
   const host = "127.0.0.1";
-  const server = http.createServer(async (req, res) => {
+  const handler = async (req, res) => {
     const hostHeader = String(req.headers.host || "").toLowerCase();
     if (hostHeader !== host + ":" + port && hostHeader !== "localhost:" + port) return json(res, 403, { error: "bad host" });
     if (req.headers.origin === "null") {
@@ -118,11 +118,41 @@ function start(options) {
       }
     }
     return serveStatic(res, url.pathname);
-  });
-  return new Promise((resolve, reject) => {
-    server.once("error", reject);
-    server.listen(port, host, () => resolve({ stop: () => server.close() }));
-  });
+  };
+  // A magpie restart starts this host before the previous one has released
+  // the port (a retiring host may keep answering for up to 10 minutes).
+  // Failing the load here took the whole plugin down, gateway included, and
+  // left nothing listening once the old host exited. Wait for the port and
+  // take over instead: the plugin stays loaded, the page recovers by itself.
+  let server = null;
+  let stopping = false;
+  let timer = null;
+  let said = 0;
+  const attempt = () => {
+    if (stopping) return;
+    const next = http.createServer(handler);
+    next.once("error", (error) => {
+      if (stopping) return;
+      const now = Date.now();
+      if (said === 0 || now - said > 60 * 1000) {
+        console.error("[quota-floor] waiting for " + host + ":" + port + " (" + ((error && error.code) || error) + ")");
+        said = now;
+      }
+      timer = setTimeout(attempt, 2000);
+    });
+    next.listen(port, host, () => {
+      server = next;
+      console.error("[quota-floor] listening on http://" + host + ":" + port);
+    });
+  };
+  attempt();
+  return {
+    stop() {
+      stopping = true;
+      clearTimeout(timer);
+      if (server) server.close();
+    }
+  };
 }
 
 export default {

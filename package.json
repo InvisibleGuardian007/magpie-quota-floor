@@ -1,6 +1,6 @@
 {
   "name": "magpie-quota-floor",
-  "version": "0.3.1",
+  "version": "0.3.2",
   "description": "magpie 路由策略 + 页面：给每个席位留一点余量（默认留 1%），用满的那个排到最后。A magpie routing that keeps a floor of every seat's allowance, with a page that shows who would be picked and why.",
   "type": "module",
   "private": true,
